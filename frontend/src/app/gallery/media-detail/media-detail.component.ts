@@ -253,7 +253,7 @@ export class MediaDetailComponent implements OnDestroy {
       if (!cfg.enabled || this.mediaItem?.id !== targetId) {
         return;
       }
-      this.vpeService.screenForUpscale(targetId).subscribe({
+      this.vpeService.screenForUpscale(targetId, 'media_item').subscribe({
         next: screening => {
           this.vpeScreening = screening;
         },
@@ -608,6 +608,10 @@ export class MediaDetailComponent implements OnDestroy {
       data: {
         workspaceId,
         mediaItemId: this.mediaItem.id,
+        itemType:
+          this.mediaItem.itemType === 'source_asset'
+            ? 'source_asset'
+            : 'media_item',
         mediaIndex: event.selectedIndex,
         screening: this.vpeScreening,
       },

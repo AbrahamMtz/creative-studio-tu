@@ -21,16 +21,18 @@ import {FormsModule} from '@angular/forms';
 import {MatDialog} from '@angular/material/dialog';
 import {MatIconRegistry} from '@angular/material/icon';
 import {MatMenuModule} from '@angular/material/menu';
+import {MatSlideToggleModule} from '@angular/material/slide-toggle';
 import {MatSnackBar} from '@angular/material/snack-bar';
 import {NoopAnimationsModule} from '@angular/platform-browser/animations';
 import {Router} from '@angular/router';
-import {of} from 'rxjs';
+import {Subject, of} from 'rxjs';
 
 import {SourceAssetService} from '../common/services/source-asset.service';
 import {GalleryService} from '../gallery/gallery.service';
 import {SearchService} from '../services/search/search.service';
 import {
   DEFAULT_VIDEO_MODEL,
+  VideoLaunchPreset,
   VideoStateService,
 } from '../services/video-state.service';
 import {VpeService} from '../services/vpe/vpe.service';
@@ -44,6 +46,7 @@ describe('VideoComponent', () => {
   let workspaceStateService: jasmine.SpyObj<WorkspaceStateService>;
   let sourceAssetService: jasmine.SpyObj<SourceAssetService>;
   let videoStateService: jasmine.SpyObj<VideoStateService>;
+  let launchPresetSubject: Subject<VideoLaunchPreset>;
   let vpeService: jasmine.SpyObj<VpeService>;
   let galleryService: jasmine.SpyObj<GalleryService>;
   let router: jasmine.SpyObj<Router>;
@@ -106,11 +109,14 @@ describe('VideoComponent', () => {
     sourceAssetService = jasmine.createSpyObj('SourceAssetService', [
       'uploadAsset',
     ]);
-    videoStateService = jasmine.createSpyObj('VideoStateService', [
-      'getState',
-      'updateState',
-      'resetState',
-    ]);
+    launchPresetSubject = new Subject<VideoLaunchPreset>();
+    videoStateService = jasmine.createSpyObj(
+      'VideoStateService',
+      ['getState', 'updateState', 'resetState'],
+      {
+        launchPreset$: launchPresetSubject.asObservable(),
+      },
+    );
     videoStateService.getState.and.returnValue(defaultVideoState());
 
     vpeService = jasmine.createSpyObj('VpeService', ['loadConfig'], {
@@ -143,6 +149,7 @@ describe('VideoComponent', () => {
         HttpClientTestingModule,
         FormsModule,
         MatMenuModule,
+        MatSlideToggleModule,
         NoopAnimationsModule,
       ],
       providers: [
@@ -223,9 +230,7 @@ describe('VideoComponent', () => {
     vpeService.loadConfig.and.returnValue(
       of({enabled: true, capabilities: ['gmp_models']}),
     );
-    searchService.startVeoGeneration.and.returnValue(
-      of({id: 1, gcsUris: []}),
-    );
+    searchService.startVeoGeneration.and.returnValue(of({id: 1, gcsUris: []}));
 
     fixture = TestBed.createComponent(VideoComponent);
     component = fixture.componentInstance;
@@ -248,5 +253,27 @@ describe('VideoComponent', () => {
     expect(sent.outputCodec).toBe('prores');
     expect(sent.compressionQuality).toBe('optimized');
     expect(sent.audioControlMode).toBe('reference_audio');
+  });
+
+  it('applies live launchPreset$ updates when already mounted on /video', () => {
+    vpeService.loadConfig.and.returnValue(
+      of({enabled: true, capabilities: ['gmp_models']}),
+    );
+
+    fixture = TestBed.createComponent(VideoComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    launchPresetSubject.next({
+      model: 'omni-cine',
+      mode: 'Ingredients to Video',
+      prompt: 'Live preset prompt from help drawer',
+    });
+
+    expect(component.searchRequest.generationModel).toBe('omni-cine');
+    expect(component.selectedMode()).toBe('Ingredients to Video');
+    expect(component.searchRequest.prompt).toBe(
+      'Live preset prompt from help drawer',
+    );
   });
 });

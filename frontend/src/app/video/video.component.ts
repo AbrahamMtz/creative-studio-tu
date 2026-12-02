@@ -20,6 +20,7 @@ import {
   Component,
   HostListener,
   Inject,
+  OnDestroy,
   OnInit,
   PLATFORM_ID,
   signal,
@@ -31,7 +32,7 @@ import {MatSnackBar} from '@angular/material/snack-bar';
 import {DomSanitizer, SafeResourceUrl} from '@angular/platform-browser';
 import {Router} from '@angular/router';
 import {isPlatformBrowser} from '@angular/common';
-import {finalize, first, map, Observable} from 'rxjs';
+import {finalize, first, map, Observable, Subject, takeUntil} from 'rxjs';
 import {AssetTypeEnum} from '../admin/source-assets-management/source-asset.model';
 import {ImageCropperDialogComponent} from '../common/components/image-cropper-dialog/image-cropper-dialog.component';
 import {ConfirmationDialogComponent} from '../common/components/confirmation-dialog/confirmation-dialog.component';
@@ -90,7 +91,8 @@ import {NumPos} from '../common/components/flow-prompt-box/flow-prompt-box.compo
   templateUrl: './video.component.html',
   styleUrl: './video.component.scss',
 })
-export class VideoComponent implements OnInit, AfterViewInit {
+export class VideoComponent implements OnInit, AfterViewInit, OnDestroy {
+  private readonly destroy$ = new Subject<void>();
   // This observable will always reflect the current job's state
   activeVideoJob$: Observable<MediaItem | null>;
   public readonly JobStatus = JobStatus; // Expose enum to the template
@@ -380,6 +382,29 @@ export class VideoComponent implements OnInit, AfterViewInit {
         }
       }
     });
+
+    this.videoStateService.launchPreset$
+      ?.pipe(takeUntil(this.destroy$))
+      .subscribe(preset => {
+        const targetModel = this.generationModels.find(
+          m => m.value === preset.model,
+        );
+        if (targetModel) {
+          this.selectModel(targetModel);
+        }
+        if (preset.mode) {
+          this.selectMode(preset.mode);
+        }
+        if (preset.prompt) {
+          this.searchRequest.prompt = preset.prompt;
+        }
+        this.saveState();
+      });
+  }
+
+  ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
   }
 
   public saveState() {
@@ -2420,7 +2445,8 @@ export class VideoComponent implements OnInit, AfterViewInit {
 
     if (hasVideoRef && !this.getModelCapabilities().supportsVideoReference) {
       const omniModel = this.generationModels.find(
-        m => isGeminiOmniModel(m.value) && m.capabilities.supportsVideoReference,
+        m =>
+          isGeminiOmniModel(m.value) && m.capabilities.supportsVideoReference,
       );
       if (omniModel) {
         if (this.searchRequest.generationModel !== omniModel.value) {

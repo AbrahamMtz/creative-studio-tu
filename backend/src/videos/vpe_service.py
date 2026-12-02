@@ -30,7 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from fastapi import Depends, HTTPException
 from google.cloud.logging import Client as LoggerClient
@@ -47,6 +47,7 @@ from src.common.schema.media_item_model import (
     AssetRoleEnum,
     JobStatusEnum,
     MediaItemModel,
+    SourceAssetLink,
     SourceMediaItemLink,
 )
 from src.common.storage_service import GcsService
@@ -123,6 +124,7 @@ from src.videos.vpe.preflight import (
 )
 from src.videos.vpe.segmentation import VpeSegment, plan_segments
 from src.workspaces.repository.workspace_repository import WorkspaceRepository
+from src.workspaces.workspace_auth_guard import WorkspaceAuth
 
 logger = logging.getLogger(__name__)
 
@@ -923,7 +925,7 @@ def _process_vpe_upscale_in_background(  # noqa: PLR0915
 ):
     """Background worker that upscales one gallery video via GMP or Veo Upscaler."""
     worker_logger = _worker_logger(media_item_id, "upscale")
-    temp_dir = f"temp/vpe_{media_item_id}"
+    temp_dir = tempfile.mkdtemp(prefix=f"vpe_upscale_{media_item_id}_")
     resolved_mode = upscale_mode or (
         "1080p" if resolution == VpeUpscaleResolution.HD_1080P else "4k"
     )
@@ -1522,6 +1524,9 @@ def _process_vpe_upscale_in_background(  # noqa: PLR0915
             error,
             exc_info=True,
         )
+    finally:
+        if os.path.exists(temp_dir):
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def _run_gmp_generation_worker(
@@ -1646,6 +1651,9 @@ def _run_gmp_generation_worker(
             error,
             exc_info=True,
         )
+    finally:
+        if os.path.exists(temp_dir):
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def _process_vpe_dialogue_in_background(
@@ -2404,14 +2412,22 @@ def _process_vpe_omni_cine_in_background(
             for smi in request_dto.source_media_items:
                 if smi.role == AssetRoleEnum.START_FRAME:
                     parent = await media_repo.get_by_id(smi.media_item_id)
-                    if parent and parent.gcs_uris:
+                    if (
+                        parent
+                        and parent.gcs_uris
+                        and 0 <= smi.media_index < len(parent.gcs_uris)
+                    ):
                         start_uri = parent.gcs_uris[smi.media_index]
                         break
         if not end_uri and request_dto.source_media_items:
             for smi in request_dto.source_media_items:
                 if smi.role == AssetRoleEnum.END_FRAME:
                     parent = await media_repo.get_by_id(smi.media_item_id)
-                    if parent and parent.gcs_uris:
+                    if (
+                        parent
+                        and parent.gcs_uris
+                        and 0 <= smi.media_index < len(parent.gcs_uris)
+                    ):
                         end_uri = parent.gcs_uris[smi.media_index]
                         break
 
@@ -2737,14 +2753,22 @@ def _process_vpe_video_textures_in_background(
             for smi in request_dto.source_media_items:
                 if smi.role == AssetRoleEnum.START_FRAME:
                     parent = await media_repo.get_by_id(smi.media_item_id)
-                    if parent and parent.gcs_uris:
+                    if (
+                        parent
+                        and parent.gcs_uris
+                        and 0 <= smi.media_index < len(parent.gcs_uris)
+                    ):
                         start_uri = parent.gcs_uris[smi.media_index]
                         break
         if not end_uri and request_dto.source_media_items:
             for smi in request_dto.source_media_items:
                 if smi.role == AssetRoleEnum.END_FRAME:
                     parent = await media_repo.get_by_id(smi.media_item_id)
-                    if parent and parent.gcs_uris:
+                    if (
+                        parent
+                        and parent.gcs_uris
+                        and 0 <= smi.media_index < len(parent.gcs_uris)
+                    ):
                         end_uri = parent.gcs_uris[smi.media_index]
                         break
 
@@ -2848,35 +2872,78 @@ class VpeService:
         self.gcs_service = gcs_service
         self.iam_signer = iam_signer
 
-    async def screen_media_item(
+    async def _resolve_video_record(
         self,
-        media_item_id: int,
-        capability_id: VpeCapabilityId = VpeCapabilityId.UPSCALE,
-    ) -> VpeScreeningResult:
-        """Judges a gallery row against a capability without downloading it."""
-        item = await self.media_repo.get_by_id(media_item_id)
-        raw_data: dict[str, Any] | None = None
-        if item and item.mime_type == MimeTypeEnum.VIDEO_MP4:
-            duration_seconds = item.duration_seconds
-            resolution = item.resolution
-            candidate_raw = getattr(item, "raw_data", None)
-            if isinstance(candidate_raw, dict):
-                raw_data = candidate_raw
-        else:
-            source_asset = await self.source_asset_repo.get_by_id(media_item_id)
+        item_id: int,
+        item_type: Literal["media_item", "source_asset"] | None = None,
+        *,
+        user: UserModel | None = None,
+        workspace_auth: WorkspaceAuth | None = None,
+    ) -> tuple[str, Any]:
+        """Resolves a stored video row and authorizes access to its workspace."""
+        record: Any = None
+        resolved_type: str | None = None
+
+        if item_type != "source_asset":
+            item = await self.media_repo.get_by_id(item_id)
+            if item and item.mime_type == MimeTypeEnum.VIDEO_MP4:
+                record = item
+                resolved_type = "media_item"
+
+        if record is None and item_type != "media_item":
+            source_asset = await self.source_asset_repo.get_by_id(item_id)
             if (
                 source_asset
                 and source_asset.mime_type == MimeTypeEnum.VIDEO_MP4
             ):
-                duration_seconds = None
-                resolution = None
-            else:
-                raise HTTPException(
-                    status_code=404,
-                    detail=(
-                        f"Video '{media_item_id}' not found or is not a video."
-                    ),
-                )
+                record = source_asset
+                resolved_type = "source_asset"
+
+        if record is None or resolved_type is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Video '{item_id}' not found or is not a video.",
+            )
+
+        source_ws_id = getattr(record, "workspace_id", None)
+        if (
+            workspace_auth is not None
+            and user is not None
+            and isinstance(source_ws_id, int)
+        ):
+            await workspace_auth.authorize(
+                workspace_id=source_ws_id,
+                user=user,
+            )
+
+        return resolved_type, record
+
+    async def screen_media_item(
+        self,
+        media_item_id: int,
+        capability_id: VpeCapabilityId = VpeCapabilityId.UPSCALE,
+        *,
+        item_type: Literal["media_item", "source_asset"] | None = None,
+        user: UserModel | None = None,
+        workspace_auth: WorkspaceAuth | None = None,
+    ) -> VpeScreeningResult:
+        """Judges a gallery row against a capability without downloading it."""
+        resolved_type, record = await self._resolve_video_record(
+            media_item_id,
+            item_type=item_type,
+            user=user,
+            workspace_auth=workspace_auth,
+        )
+        raw_data: dict[str, Any] | None = None
+        if resolved_type == "media_item":
+            duration_seconds = record.duration_seconds
+            resolution = record.resolution
+            candidate_raw = getattr(record, "raw_data", None)
+            if isinstance(candidate_raw, dict):
+                raw_data = candidate_raw
+        else:
+            duration_seconds = None
+            resolution = None
 
         if capability_id in (
             VpeCapabilityId.UPSCALE,
@@ -2902,6 +2969,8 @@ class VpeService:
         request_dto: UpscaleVideoDto,
         user: UserModel,
         executor: ThreadPoolExecutor,
+        *,
+        workspace_auth: WorkspaceAuth | None = None,
     ) -> MediaItemResponse:
         """Creates a placeholder row and queues the upscale behind it."""
         try:
@@ -2909,45 +2978,59 @@ class VpeService:
         except VpeJobError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
 
-        item = await self.media_repo.get_by_id(request_dto.media_item_id)
+        resolved_type, record = await self._resolve_video_record(
+            request_dto.media_item_id,
+            item_type=request_dto.item_type,
+            user=user,
+            workspace_auth=workspace_auth,
+        )
         parent_raw_data: dict[str, Any] | None = None
-        if item and item.mime_type == MimeTypeEnum.VIDEO_MP4:
-            if not item.gcs_uris or request_dto.media_index >= len(
-                item.gcs_uris
+        if resolved_type == "media_item":
+            if not record.gcs_uris or request_dto.media_index >= len(
+                record.gcs_uris
             ):
                 raise HTTPException(
                     status_code=400,
                     detail=(
-                        f"MediaItem '{request_dto.media_item_id}' has no clip at"
-                        f" index {request_dto.media_index}."
+                        f"MediaItem '{request_dto.media_item_id}' has no clip"
+                        f" at index {request_dto.media_index}."
                     ),
                 )
-            source_gcs_uri = item.gcs_uris[request_dto.media_index]
-            duration_seconds = item.duration_seconds
-            resolution = item.resolution
-            aspect_ratio = item.aspect_ratio
-            candidate_raw = getattr(item, "raw_data", None)
+            source_gcs_uri = record.gcs_uris[request_dto.media_index]
+            duration_seconds = record.duration_seconds
+            resolution = record.resolution
+            aspect_ratio = record.aspect_ratio
+            candidate_raw = getattr(record, "raw_data", None)
             if isinstance(candidate_raw, dict):
                 parent_raw_data = candidate_raw
+            source_media_items: list[SourceMediaItemLink] | None = [
+                SourceMediaItemLink(
+                    media_item_id=request_dto.media_item_id,
+                    media_index=request_dto.media_index,
+                    role=AssetRoleEnum.UPSCALE_SOURCE,
+                ),
+            ]
+            source_assets: list[SourceAssetLink] | None = None
         else:
-            source_asset = await self.source_asset_repo.get_by_id(
-                request_dto.media_item_id
-            )
-            if (
-                not source_asset
-                or source_asset.mime_type != MimeTypeEnum.VIDEO_MP4
-            ):
+            if not record.gcs_uri:
                 raise HTTPException(
-                    status_code=404,
+                    status_code=400,
                     detail=(
-                        f"Video asset '{request_dto.media_item_id}' not found"
-                        " or is not a video."
+                        f"Video asset '{request_dto.media_item_id}' has no"
+                        " stored GCS clip and cannot be upscaled."
                     ),
                 )
-            source_gcs_uri = source_asset.gcs_uri
+            source_gcs_uri = record.gcs_uri
             duration_seconds = None
             resolution = None
-            aspect_ratio = source_asset.aspect_ratio
+            aspect_ratio = record.aspect_ratio
+            source_media_items = None
+            source_assets = [
+                SourceAssetLink(
+                    asset_id=request_dto.media_item_id,
+                    role=AssetRoleEnum.UPSCALE_SOURCE,
+                ),
+            ]
 
         screening = screen_upscale_candidate(
             duration_seconds=duration_seconds,
@@ -2996,13 +3079,8 @@ class VpeService:
             model=placeholder_model,
             original_prompt=f"Upscale to {resolved_mode.upper()}",
             status=JobStatusEnum.PROCESSING,
-            source_media_items=[
-                SourceMediaItemLink(
-                    media_item_id=request_dto.media_item_id,
-                    media_index=request_dto.media_index,
-                    role=AssetRoleEnum.UPSCALE_SOURCE,
-                ),
-            ],
+            source_media_items=source_media_items,
+            source_assets=source_assets,
             gcs_uris=[],
             thumbnail_uris=[],
             aspect_ratio=aspect_ratio,

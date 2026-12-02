@@ -523,21 +523,36 @@ class GeminiService:
 
         contents: list[types.Content] = []
         for msg in request.history[-10:]:
+            text = msg.content.strip()
+            if not text:
+                continue
             role = "model" if msg.role == "assistant" else "user"
+            # Vertex multi-turn chats must begin with a user turn; drop any
+            # leading synthetic assistant greeting turns.
+            if not contents and role != "user":
+                continue
+            if contents and contents[-1].role == role:
+                contents[-1].parts.append(types.Part.from_text(text=text))
+            else:
+                contents.append(
+                    types.Content(
+                        role=role,
+                        parts=[types.Part.from_text(text=text)],
+                    )
+                )
+
+        user_prompt_text = f"{ui_context}{request.question}"
+        if contents and contents[-1].role == "user":
+            contents[-1].parts.append(
+                types.Part.from_text(text=user_prompt_text)
+            )
+        else:
             contents.append(
                 types.Content(
-                    role=role,
-                    parts=[types.Part.from_text(text=msg.content)],
+                    role="user",
+                    parts=[types.Part.from_text(text=user_prompt_text)],
                 )
             )
-        contents.append(
-            types.Content(
-                role="user",
-                parts=[
-                    types.Part.from_text(text=f"{ui_context}{request.question}")
-                ],
-            )
-        )
 
         gen_config = types.GenerateContentConfig(
             system_instruction=system_instruction,

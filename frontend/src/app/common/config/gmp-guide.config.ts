@@ -292,7 +292,8 @@ export const TAB_GUIDES: TabGuideSpec[] = [
   {
     routePrefix: '/gallery',
     tabTitle: 'Media Gallery & 4K Upscale',
-    subtitle: 'Browse assets, inspect metadata, Edit with Omni, or Upscale to 4K',
+    subtitle:
+      'Browse assets, inspect metadata, Edit with Omni, or Upscale to 4K',
     icon: 'bookmark_heart',
     capabilities: [
       {
@@ -368,7 +369,8 @@ export const TAB_GUIDES: TabGuideSpec[] = [
   {
     routePrefix: '/',
     tabTitle: 'Image Studio',
-    subtitle: 'Nano Banana 2, Nano Banana Pro, and Imagen 4 generation & editing',
+    subtitle:
+      'Nano Banana 2, Nano Banana Pro, and Imagen 4 generation & editing',
     icon: 'image',
     capabilities: [
       {

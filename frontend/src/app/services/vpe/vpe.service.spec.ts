@@ -157,6 +157,20 @@ describe('VpeService', () => {
       expect(received).toEqual(screening);
     });
 
+    it('passes itemType query parameter when provided', () => {
+      service.screenForUpscale(7, 'source_asset').subscribe();
+      const request = httpMock.expectOne(
+        `${environment.backendURL}/videos/vpe/screening/7?itemType=source_asset`,
+      );
+      expect(request.request.method).toBe('GET');
+      request.flush({
+        capability_id: 'video_upscale',
+        screening: 'unknown',
+        offer: true,
+        findings: [],
+      });
+    });
+
     it('does not start polling - screening queues no job', fakeAsync(() => {
       service.screenForUpscale(7).subscribe();
       httpMock

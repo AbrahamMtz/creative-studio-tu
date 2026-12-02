@@ -64,13 +64,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("""
+    op.execute(
+        """
         DELETE FROM source_assets
         WHERE gcs_uri IS NULL
            OR original_filename IS NULL
            OR mime_type IS NULL
            OR file_hash IS NULL;
-        """)
+        """
+    )
     op.alter_column(
         "source_assets",
         "file_hash",

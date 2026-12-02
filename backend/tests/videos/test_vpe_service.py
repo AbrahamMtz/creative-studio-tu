@@ -1054,3 +1054,124 @@ class TestGmpScreeningAndDualDelivery:
         assert "veo-exp-video-textures" in models_sent
         assert "veo-exp-super-res" in models_sent
         assert "veo3p1_upscale" in models_sent
+
+    @pytest.mark.anyio
+    async def test_source_workspace_auth_and_item_type_disambiguation(
+        self, monkeypatch
+    ):
+        from fastapi import HTTPException
+
+        _settings(
+            monkeypatch,
+            enabled=True,
+            bucket="vpe-bucket",
+            project_id="vpe-project",
+        )
+        # MediaItem(id=5) lives in private workspace 99; SourceAsset(id=5)
+        # lives in workspace 1.
+        private_media_row = _row(duration_seconds=8.0, resolution="1K")
+        private_media_row.workspace_id = 99
+        private_media_row.raw_data = {}
+
+        source_asset_row = MagicMock(
+            id=5,
+            workspace_id=1,
+            mime_type=MimeTypeEnum.VIDEO_MP4,
+            gcs_uri="gs://ws-bucket/uploaded_5.mp4",
+            aspect_ratio="16:9",
+        )
+
+        media_repo = AsyncMock()
+        media_repo.get_by_id = AsyncMock(return_value=private_media_row)
+
+        def _create_side_effect(item):
+            item.id = 701
+            return item
+
+        media_repo.create = AsyncMock(side_effect=_create_side_effect)
+        source_asset_repo = AsyncMock()
+        source_asset_repo.get_by_id = AsyncMock(return_value=source_asset_row)
+
+        service = VpeService(
+            media_repo=media_repo,
+            source_asset_repo=source_asset_repo,
+            gcs_service=AsyncMock(),
+            iam_signer=MagicMock(),
+        )
+        user = UserModel(
+            id=1,
+            email="user@example.com",
+            name="Test User",
+            roles=[UserRoleEnum.USER],
+        )
+
+        workspace_auth = AsyncMock()
+
+        async def _auth(workspace_id, user):
+            _ = user
+            if workspace_id != 1:
+                raise HTTPException(status_code=403, detail="Forbidden")
+
+        workspace_auth.authorize = AsyncMock(side_effect=_auth)
+
+        # Cross-workspace IDOR blocked on screening and upscale
+        with pytest.raises(HTTPException) as screen_exc:
+            await service.screen_media_item(
+                5,
+                item_type="media_item",
+                user=user,
+                workspace_auth=workspace_auth,
+            )
+        assert screen_exc.value.status_code == 403
+
+        with pytest.raises(HTTPException) as upscale_exc:
+            await service.start_upscale_job(
+                request_dto=UpscaleVideoDto(
+                    workspace_id=1,
+                    media_item_id=5,
+                    item_type="media_item",
+                    upscale_mode="4k",
+                ),
+                user=user,
+                executor=Mock(),
+                workspace_auth=workspace_auth,
+            )
+        assert upscale_exc.value.status_code == 403
+
+        # Explicit item_type="source_asset" avoids colliding with MediaItem(id=5)
+        # and links source_assets rather than source_media_items.
+        executor = Mock()
+        resp = await service.start_upscale_job(
+            request_dto=UpscaleVideoDto(
+                workspace_id=1,
+                media_item_id=5,
+                item_type="source_asset",
+                upscale_mode="4k",
+            ),
+            user=user,
+            executor=executor,
+            workspace_auth=workspace_auth,
+        )
+        assert resp.source_assets is not None
+        assert resp.source_assets[0].asset_id == 5
+        assert resp.source_media_items is None
+        assert (
+            executor.submit.call_args.kwargs["source_gcs_uri"]
+            == "gs://ws-bucket/uploaded_5.mp4"
+        )
+
+        # SourceAsset without a stored GCS URI (e.g. YouTube) is rejected cleanly.
+        source_asset_row.gcs_uri = None
+        with pytest.raises(HTTPException) as no_gcs_exc:
+            await service.start_upscale_job(
+                request_dto=UpscaleVideoDto(
+                    workspace_id=1,
+                    media_item_id=5,
+                    item_type="source_asset",
+                    upscale_mode="4k",
+                ),
+                user=user,
+                executor=Mock(),
+                workspace_auth=workspace_auth,
+            )
+        assert no_gcs_exc.value.status_code == 400

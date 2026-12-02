@@ -23,6 +23,7 @@ export enum VpeUpscaleResolution {
 export type VpeUpscaleMode = '1080p' | '4k' | '4k_pro' | '8k';
 export type VpeOutputCodec = 'h264' | 'prores' | 'dnxhr';
 export type VpeCompressionQuality = 'optimized' | 'lossless';
+export type VpeSourceItemType = 'media_item' | 'source_asset';
 
 export interface VpeConfigResponse {
   enabled: boolean;
@@ -56,6 +57,7 @@ export interface VpeScreeningResponse {
 export interface UpscaleVideoDto {
   workspaceId: number;
   mediaItemId: number;
+  itemType?: VpeSourceItemType;
   mediaIndex: number;
   resolution: VpeUpscaleResolution;
   upscaleMode?: VpeUpscaleMode;

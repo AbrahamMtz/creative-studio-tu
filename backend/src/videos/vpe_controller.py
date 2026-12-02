@@ -20,9 +20,9 @@ gate is a dependency on the router itself, so a route added later cannot
 forget it.
 """
 
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi import status as Status
 
 from src.auth.auth_guard import RoleChecker, get_current_user
@@ -92,7 +92,13 @@ router = APIRouter(
 )
 async def screen_media_item(
     media_item_id: int,
+    item_type: Literal["media_item", "source_asset"] | None = Query(
+        default=None,
+        alias="itemType",
+    ),
+    current_user: UserModel = Depends(get_current_user),
     service: VpeService = Depends(),
+    workspace_auth: WorkspaceAuth = Depends(),
 ) -> VpeScreeningResponse:
     """Screens a stored video against the upscaler's input rules.
 
@@ -103,7 +109,10 @@ async def screen_media_item(
 
     Args:
         media_item_id: The gallery row to screen.
+        item_type: Optional explicit table ('media_item' or 'source_asset').
+        current_user: The authenticated caller.
         service: The VPE service.
+        workspace_auth: Workspace authorization guard.
 
     Returns:
         Whether to offer the action, and why not when the answer is no.
@@ -111,6 +120,9 @@ async def screen_media_item(
     result = await service.screen_media_item(
         media_item_id,
         VpeCapabilityId.UPSCALE,
+        item_type=item_type,
+        user=current_user,
+        workspace_auth=workspace_auth,
     )
     return VpeScreeningResponse.from_result(result)
 
@@ -160,6 +172,7 @@ async def upscale_video(
             request_dto=upscale_request,
             user=current_user,
             executor=request.app.state.vpe_executor,
+            workspace_auth=workspace_auth,
         )
     except HTTPException as http_exception:
         raise http_exception

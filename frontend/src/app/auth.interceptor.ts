@@ -20,7 +20,6 @@ import {
   HttpHandler,
   HttpEvent,
   HttpInterceptor,
-  HttpErrorResponse,
 } from '@angular/common/http';
 import {Observable, throwError} from 'rxjs';
 import {catchError, switchMap} from 'rxjs/operators';
@@ -35,8 +34,13 @@ export class AuthInterceptor implements HttpInterceptor {
     request: HttpRequest<unknown>,
     next: HttpHandler,
   ): Observable<HttpEvent<unknown>> {
+    const isApiRequest =
+      request.url.startsWith(environment.backendURL) ||
+      request.url.includes('/api/');
     const isStaticAsset =
-      request.url.includes('assets/') || request.url.endsWith('.svg');
+      !isApiRequest &&
+      (/^(?:https?:\/\/[^/]+)?\/?assets\//.test(request.url) ||
+        request.url.endsWith('.svg'));
     const isAuthDisabled = Boolean(
       (environment as {authDisabled?: boolean}).authDisabled,
     );

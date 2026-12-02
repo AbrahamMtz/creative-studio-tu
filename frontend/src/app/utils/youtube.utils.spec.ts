@@ -56,9 +56,7 @@ describe('youtube.utils', () => {
     it('should return null for empty or non-YouTube URLs', () => {
       expect(extractYouTubeVideoId(null)).toBeNull();
       expect(extractYouTubeVideoId('   ')).toBeNull();
-      expect(
-        extractYouTubeVideoId('https://vimeo.com/12345678901'),
-      ).toBeNull();
+      expect(extractYouTubeVideoId('https://vimeo.com/12345678901')).toBeNull();
       expect(
         extractYouTubeVideoId('https://evil-youtube.com/watch?v=dQw4w9WgXcQ'),
       ).toBeNull();

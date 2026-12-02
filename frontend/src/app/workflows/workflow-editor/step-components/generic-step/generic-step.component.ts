@@ -232,7 +232,9 @@ export class GenericStepComponent implements OnInit, OnChanges, OnDestroy {
             ? ASPECT_RATIO_SQUARE
             : aspectRatioSetting.options?.[0]?.value;
           if (fallbackOption) {
-            this.stepForm.get('settings.aspect_ratio')?.setValue(fallbackOption);
+            this.stepForm
+              .get('settings.aspect_ratio')
+              ?.setValue(fallbackOption);
           }
         }
       }

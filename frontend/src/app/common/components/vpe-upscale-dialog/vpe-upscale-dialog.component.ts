@@ -24,6 +24,7 @@ import {
   VpeFindingResponse,
   VpeOutputCodec,
   VpeScreeningResponse,
+  VpeSourceItemType,
   VpeUpscaleMode,
   VpeUpscaleResolution,
 } from '../../models/vpe.model';
@@ -39,6 +40,7 @@ export type VpeDeliveryFormat =
 export interface VpeUpscaleDialogData {
   workspaceId: number;
   mediaItemId: number;
+  itemType?: VpeSourceItemType;
   mediaIndex: number;
   screening: VpeScreeningResponse;
 }
@@ -192,6 +194,7 @@ export class VpeUpscaleDialogComponent {
       .startUpscale({
         workspaceId: this.data.workspaceId,
         mediaItemId: this.data.mediaItemId,
+        ...(this.data.itemType ? {itemType: this.data.itemType} : {}),
         mediaIndex: this.data.mediaIndex,
         resolution: effectiveResolution,
         upscaleMode: this.upscaleMode,

@@ -242,9 +242,7 @@ describe('MediaLightboxComponent', () => {
       'https://storage.test/master_0.mov',
     );
     expect(component.masterFormatLabel).toBe('ProRes (.mov)');
-    expect(
-      actionButton('high_quality Download ProRes (.mov)'),
-    ).toBeDefined();
+    expect(actionButton('high_quality Download ProRes (.mov)')).toBeDefined();
   });
 
   it('shows Download DNxHR (.mxf) when masterPresignedUrls has a DNxHR master', () => {
@@ -255,8 +253,6 @@ describe('MediaLightboxComponent', () => {
     });
 
     expect(component.masterFormatLabel).toBe('DNxHR (.mxf)');
-    expect(
-      actionButton('high_quality Download DNxHR (.mxf)'),
-    ).toBeDefined();
+    expect(actionButton('high_quality Download DNxHR (.mxf)')).toBeDefined();
   });
 });

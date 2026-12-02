@@ -40,6 +40,13 @@ class UpscaleVideoDto(BaseDto):
         ge=1,
         description="The gallery video to upscale.",
     )
+    item_type: Literal["media_item", "source_asset"] | None = Field(
+        default=None,
+        description=(
+            "Explicit source table ('media_item' or 'source_asset') to prevent"
+            " cross-table integer ID collisions."
+        ),
+    )
     media_index: int = Field(
         default=0,
         ge=0,

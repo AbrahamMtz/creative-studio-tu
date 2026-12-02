@@ -162,3 +162,41 @@ def test_studio_assistant_controller_endpoint():
         json={"question": "Fail please"},
     )
     assert err_resp.status_code == 500
+    assert "boom" not in err_resp.json()["detail"]
+
+
+def test_answer_studio_question_strips_leading_model_turns():
+    with (
+        patch("src.multimodal.gemini_service.GeminiModelSetup.init"),
+        patch(
+            "src.multimodal.gemini_service.GeminiModelSetup.get_global_client"
+        ) as mock_get_global,
+    ):
+        mock_global_client = MagicMock()
+        mock_response = MagicMock()
+        mock_response.text = "Use 24fps."
+        mock_global_client.models.generate_content.return_value = mock_response
+        mock_get_global.return_value = mock_global_client
+
+        service = GeminiService()
+        req = StudioAssistantRequestDto(
+            question="What fps is needed?",
+            history=[
+                AssistantHistoryMessageDto(
+                    role="assistant", content="Hi! I am your guide."
+                ),
+                AssistantHistoryMessageDto(role="user", content="Hello"),
+                AssistantHistoryMessageDto(role="user", content="Follow-up"),
+            ],
+        )
+
+        service.answer_studio_question(req)
+
+        sent_contents = (
+            mock_global_client.models.generate_content.call_args.kwargs[
+                "contents"
+            ]
+        )
+        assert sent_contents[0].role == "user"
+        assert len(sent_contents) == 1
+        assert len(sent_contents[0].parts) == 3

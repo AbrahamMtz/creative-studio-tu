@@ -31,6 +31,11 @@ describe('StudioHelpDrawerComponent', () => {
   let fixture: ComponentFixture<StudioHelpDrawerComponent>;
   let isOpenSig = signal(false);
   let activeTabSig = signal<HelpDrawerTab>('guide');
+  let videoStateMock: {
+    state$: BehaviorSubject<{model: string; mode: string}>;
+    updateState: jasmine.Spy;
+    requestLaunchPreset: jasmine.Spy;
+  };
 
   beforeEach(async () => {
     isOpenSig = signal(false);
@@ -59,12 +64,13 @@ describe('StudioHelpDrawerComponent', () => {
       clearConversation: jasmine.createSpy('clearConversation'),
     };
 
-    const videoStateMock = {
+    videoStateMock = {
       state$: new BehaviorSubject({
         model: 'omni-perf',
         mode: 'Ingredients to Video',
       }),
       updateState: jasmine.createSpy('updateState'),
+      requestLaunchPreset: jasmine.createSpy('requestLaunchPreset'),
     };
 
     await TestBed.configureTestingModule({
@@ -91,5 +97,16 @@ describe('StudioHelpDrawerComponent', () => {
     expect(component.isOpen()).toBeFalse();
     component.toggleDrawer();
     expect(component.isOpen()).toBeTrue();
+  });
+
+  it('emits requestLaunchPreset when launching a GMP feature into Studio', () => {
+    const feature = component.inspectedGmpFeature();
+    component.launchInspectedModel(feature);
+
+    expect(videoStateMock.requestLaunchPreset).toHaveBeenCalledWith({
+      model: feature.modelValue,
+      mode: feature.defaultMode,
+      prompt: feature.samplePrompt || '',
+    });
   });
 });

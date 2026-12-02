@@ -35,6 +35,7 @@ import {
   UpscaleVideoDto,
   VpeConfigResponse,
   VpeScreeningResponse,
+  VpeSourceItemType,
 } from '../../common/models/vpe.model';
 import {
   handleErrorSnackbar,
@@ -79,6 +80,7 @@ export class VpeService {
           this.vpeConfigLoaded.set(true);
         }),
         catchError(() => {
+          this.configRequest$ = null;
           this.vpeEnabled.set(false);
           this.vpeConfigLoaded.set(true);
           return of({enabled: false, capabilities: []});
@@ -104,8 +106,12 @@ export class VpeService {
    * than pixels - so `offer: true` still means "not yet ruled out", not
    * "guaranteed to work".
    */
-  screenForUpscale(mediaItemId: number): Observable<VpeScreeningResponse> {
-    const url = `${environment.backendURL}/videos/vpe/screening/${mediaItemId}`;
+  screenForUpscale(
+    mediaItemId: number,
+    itemType?: VpeSourceItemType,
+  ): Observable<VpeScreeningResponse> {
+    const query = itemType ? `?itemType=${encodeURIComponent(itemType)}` : '';
+    const url = `${environment.backendURL}/videos/vpe/screening/${mediaItemId}${query}`;
     return this.http.get<VpeScreeningResponse>(url);
   }
 

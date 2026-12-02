@@ -55,10 +55,13 @@ describe('StudioAssistantService', () => {
       activeMode: 'Text to Video',
     });
 
-    const req = httpMock.expectOne(`${environment.backendURL}/gemini/assistant`);
+    const req = httpMock.expectOne(
+      `${environment.backendURL}/gemini/assistant`,
+    );
     expect(req.request.method).toBe('POST');
     expect(req.request.body.question).toBe('How does Omni-Cine work?');
     expect(req.request.body.currentRoute).toBe('/video');
+    expect(req.request.body.history).toEqual([]);
 
     req.flush({
       answer: 'Omni-Cine supports up to 7 reference images.',

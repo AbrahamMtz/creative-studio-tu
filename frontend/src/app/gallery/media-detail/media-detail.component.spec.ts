@@ -135,7 +135,10 @@ describe('MediaDetailComponent', () => {
       build();
 
       expect(vpeService.loadConfig).toHaveBeenCalled();
-      expect(vpeService.screenForUpscale).toHaveBeenCalledWith(ITEM_ID);
+      expect(vpeService.screenForUpscale).toHaveBeenCalledWith(
+        ITEM_ID,
+        'media_item',
+      );
       expect(component.vpeScreening).toEqual(screening);
     });
 
@@ -243,6 +246,7 @@ describe('MediaDetailComponent', () => {
       expect(config?.data).toEqual({
         workspaceId: 1,
         mediaItemId: ITEM_ID,
+        itemType: 'media_item',
         mediaIndex: 2,
         screening,
       });

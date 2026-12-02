@@ -25,8 +25,6 @@ from urllib.parse import parse_qs, urlparse
 
 from PIL import Image as PILImage
 
-from google.api_core import exceptions
-
 from src.common.storage_service import GcsService
 
 logger = logging.getLogger(__name__)

@@ -23,6 +23,8 @@ export interface AssistantChatMessage {
   role: 'user' | 'assistant';
   content: string;
   modelUsed?: string;
+  /** Local UI greeting/error banner excluded from multi-turn LLM history. */
+  synthetic?: boolean;
 }
 
 export interface StudioAssistantResponse {
@@ -45,6 +47,7 @@ export class StudioAssistantService {
       role: 'assistant',
       content:
         'Hi! I am your **Creative Studio & GMP Guide** (powered by Gemini 3 Flash). Ask me anything about GMP models, prompt tags, 4K upscaling, or settings in your current tab.',
+      synthetic: true,
     },
   ]);
 
@@ -70,6 +73,7 @@ export class StudioAssistantService {
         role: 'assistant',
         content:
           'Conversation cleared. Ask me anything about Creative Studio or GMP features!',
+        synthetic: true,
       },
     ]);
   }
@@ -84,6 +88,7 @@ export class StudioAssistantService {
     }
 
     const priorHistory = this.messages()
+      .filter(m => !m.synthetic)
       .slice(-10)
       .map(m => ({role: m.role, content: m.content}));
 
@@ -119,7 +124,7 @@ export class StudioAssistantService {
       this.errorMessage.set(fallbackMsg);
       this.messages.update(list => [
         ...list,
-        {role: 'assistant', content: fallbackMsg},
+        {role: 'assistant', content: fallbackMsg, synthetic: true},
       ]);
     } finally {
       this.isLoading.set(false);

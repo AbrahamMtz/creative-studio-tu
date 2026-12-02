@@ -14,6 +14,7 @@
 # limitations under the License.
 
 import asyncio
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -29,6 +30,8 @@ from src.multimodal.dto.studio_assistant_dto import (
 )
 from src.multimodal.gemini_service import GeminiService
 from src.users.user_model import UserRoleEnum
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/gemini",
@@ -113,7 +116,11 @@ async def studio_assistant_endpoint(
             assistant_request,
         )
     except Exception as e:
+        logger.error("Studio Assistant request failed: %s", e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Studio Assistant could not answer right now: {e}",
+            detail=(
+                "Studio Assistant could not answer right now. "
+                "Please try again."
+            ),
         ) from e

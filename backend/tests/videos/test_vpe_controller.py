@@ -281,19 +281,39 @@ class TestScreening:
         assert body["screening"] == "unknown"
         assert body["offer"] is True
 
-    def test_it_screens_against_the_upscaler(self, client, mock_vpe_service):
+    def test_it_screens_against_the_upscaler(
+        self, client, mock_vpe_service, mock_user, mock_workspace_auth
+    ):
         """The route is the upscale offer, so it must not ask about another
-        capability."""
+        capability and must forward caller identity for workspace auth."""
         mock_vpe_service.screen_media_item.return_value = _screening(
             **_A_REAL_ROW,
         )
 
-        client.get("/api/videos/vpe/screening/2")
+        client.get("/api/videos/vpe/screening/2?itemType=source_asset")
 
         assert mock_vpe_service.screen_media_item.await_args.args == (
             2,
             VpeCapabilityId.UPSCALE,
         )
+        assert mock_vpe_service.screen_media_item.await_args.kwargs == {
+            "item_type": "source_asset",
+            "user": mock_user,
+            "workspace_auth": mock_workspace_auth,
+        }
+
+    def test_unauthorized_workspace_returns_403_on_screening(
+        self, client, mock_vpe_service
+    ):
+        """A caller without access to the clip's workspace receives 403."""
+        mock_vpe_service.screen_media_item.side_effect = HTTPException(
+            status_code=403,
+            detail="Not authorized for this workspace.",
+        )
+
+        response = client.get("/api/videos/vpe/screening/2")
+
+        assert response.status_code == 403
 
     def test_a_missing_row_reaches_the_caller_as_a_404(
         self,

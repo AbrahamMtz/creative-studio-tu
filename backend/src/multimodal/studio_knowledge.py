@@ -62,7 +62,7 @@ def _format_vpe_capabilities() -> str:
 
 
 # pylint: disable=line-too-long
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=2)
 def build_studio_system_instruction(vpe_enabled: bool) -> str:
     """Builds the system prompt grounding the Gemini Studio Guide."""
     program_issues = "\n".join(

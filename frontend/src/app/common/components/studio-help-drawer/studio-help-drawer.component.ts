@@ -66,9 +66,7 @@ export class StudioHelpDrawerComponent implements OnInit, OnDestroy {
       g => g.routePrefix !== '/' && url.startsWith(g.routePrefix),
     );
     return (
-      matched ||
-      TAB_GUIDES.find(g => g.routePrefix === '/') ||
-      TAB_GUIDES[0]
+      matched || TAB_GUIDES.find(g => g.routePrefix === '/') || TAB_GUIDES[0]
     );
   });
 
@@ -77,9 +75,7 @@ export class StudioHelpDrawerComponent implements OnInit, OnDestroy {
     if (!modelVal) {
       return '';
     }
-    return (
-      MODEL_CONFIGS.find(m => m.value === modelVal)?.viewValue || modelVal
-    );
+    return MODEL_CONFIGS.find(m => m.value === modelVal)?.viewValue || modelVal;
   });
 
   readonly inspectedGmpFeature = computed<GmpFeatureSpec>(() => {
@@ -93,9 +89,7 @@ export class StudioHelpDrawerComponent implements OnInit, OnDestroy {
       }
     }
     const chosenId = this.selectedGmpInspectorId();
-    return (
-      GMP_FEATURES.find(f => f.id === chosenId) || GMP_FEATURES[0]
-    );
+    return GMP_FEATURES.find(f => f.id === chosenId) || GMP_FEATURES[0];
   });
 
   constructor(
@@ -126,7 +120,9 @@ export class StudioHelpDrawerComponent implements OnInit, OnDestroy {
       .subscribe(state => {
         this.activeVideoModel.set(state.model || '');
         this.activeVideoMode.set(state.mode || '');
-        const matchingGmp = GMP_FEATURES.find(f => f.modelValue === state.model);
+        const matchingGmp = GMP_FEATURES.find(
+          f => f.modelValue === state.model,
+        );
         if (matchingGmp) {
           this.selectedGmpInspectorId.set(matchingGmp.id);
         }
@@ -206,6 +202,11 @@ export class StudioHelpDrawerComponent implements OnInit, OnDestroy {
         mode: feature.defaultMode,
       });
     }
+    this.videoStateService.requestLaunchPreset?.({
+      model: feature.modelValue,
+      mode: feature.defaultMode,
+      prompt: feature.samplePrompt || '',
+    });
     void this.router.navigate(['/video'], {
       state: {
         remixState: {

@@ -15,7 +15,7 @@
  */
 
 import {Injectable} from '@angular/core';
-import {BehaviorSubject, Observable} from 'rxjs';
+import {BehaviorSubject, Observable, Subject} from 'rxjs';
 
 import {
   ReferenceImage,
@@ -75,6 +75,12 @@ interface VideoState {
   tessellateVertical?: boolean;
 }
 
+export interface VideoLaunchPreset {
+  model: string;
+  mode?: string;
+  prompt?: string;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -82,6 +88,8 @@ export class VideoStateService {
   private initialState: VideoState;
   private state: BehaviorSubject<VideoState>;
   state$: Observable<VideoState>;
+  private readonly launchPresetSubject = new Subject<VideoLaunchPreset>();
+  readonly launchPreset$ = this.launchPresetSubject.asObservable();
 
   constructor() {
     this.initialState = {
@@ -270,6 +278,10 @@ export class VideoStateService {
         console.error('Failed to save video state to localStorage', e);
       }
     }
+  }
+
+  requestLaunchPreset(preset: VideoLaunchPreset): void {
+    this.launchPresetSubject.next(preset);
   }
 
   getState(): VideoState {

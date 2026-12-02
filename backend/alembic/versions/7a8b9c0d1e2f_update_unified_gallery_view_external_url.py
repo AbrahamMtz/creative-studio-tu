@@ -33,7 +33,8 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     op.execute("DROP VIEW IF EXISTS unified_gallery_view;")
-    op.execute("""
+    op.execute(
+        """
     CREATE VIEW unified_gallery_view AS
     WITH unified_base AS (
         SELECT
@@ -132,12 +133,14 @@ def upgrade() -> None:
     FROM unified_base ub
     LEFT JOIN workspaces w ON ub.workspace_id = w.id
     LEFT JOIN users u ON ub.user_id = u.id;
-    """)
+    """
+    )
 
 
 def downgrade() -> None:
     op.execute("DROP VIEW IF EXISTS unified_gallery_view;")
-    op.execute("""
+    op.execute(
+        """
     CREATE VIEW unified_gallery_view AS
     WITH unified_base AS (
         SELECT
@@ -224,4 +227,5 @@ def downgrade() -> None:
     FROM unified_base ub
     LEFT JOIN workspaces w ON ub.workspace_id = w.id
     LEFT JOIN users u ON ub.user_id = u.id;
-    """)
+    """
+    )
