@@ -95,31 +95,31 @@ your Cloud SQL instance name (`gcloud sql instances list` if you don't have it h
 
 ```bash
 gcloud builds submit --config backend/cloudbuild.yaml \
-  --substitutions=_GCP_REGION=<REGION>,_REPO_NAME=<ARTIFACT_REPO>,_SERVICE_NAME=<BACKEND_SERVICE>,SHORT_SHA=$(git rev-parse --short HEAD) \
+  --substitutions=_REGION=<REGION>,_REPO_NAME=<ARTIFACT_REPO>,_SERVICE_NAME=<BACKEND_SERVICE>,SHORT_SHA=$(git rev-parse --short HEAD) \
   --service-account=projects/<PROJECT_ID>/serviceAccounts/<BACKEND_TRIGGER_SA> \
   .
 
 gcloud builds submit --config frontend/cloudbuild-deploy.yaml \
-  --substitutions=_GCP_REGION=<REGION>,_BACKEND_SERVICE_ID=<BACKEND_SERVICE>,_BACKEND_URL=<FRONTEND_URL>,_FE_SERVICE_NAME=<FRONTEND_SERVICE>,_FIREBASE_SITE_ID=<FIREBASE_SITE_ID> \
+  --substitutions=_BACKEND_SERVICE_ID=<BACKEND_SERVICE>,_BACKEND_URL=<FRONTEND_URL>,_FE_SERVICE_NAME=<FRONTEND_SERVICE>,_FIREBASE_SITE_ID=<FIREBASE_SITE_ID> \
   --service-account=projects/<PROJECT_ID>/serviceAccounts/<FRONTEND_TRIGGER_SA> \
   .
 ```
 
-`_BACKEND_URL` is the frontend's own Hosting URL, not the backend's — `firebase.json` rewrites `/api/**` on that origin to the Cloud Run backend named by `_BACKEND_SERVICE_ID` in `${_GCP_REGION}`, so the Angular app calls same-origin and never hits CORS. It follows the pattern `https://<FIREBASE_SITE_ID>.web.app` unless you've attached a custom domain. Do **not** pass `_ANGULAR_BUILD_COMMAND` or `_FIREBASE_PROJECT_ID`: neither is referenced anywhere in `cloudbuild-deploy.yaml` (the build always runs `npm run build -- --configuration=production`, and the Firebase project comes from the built-in `${PROJECT_ID}`), and a manual submit — unlike a trigger, which tolerates unused ones — rejects the build outright with `key "..." in the substitution data is not matched in the template`. The `--service-account` and staging-bucket caveats above apply here too.
+`_BACKEND_URL` is the frontend's own Hosting URL, not the backend's — `firebase.json` rewrites `/api/**` on that origin to the Cloud Run backend named by `_BACKEND_SERVICE_ID`, so the Angular app calls same-origin and never hits CORS. It follows the pattern `https://<FIREBASE_SITE_ID>.web.app` unless you've attached a custom domain. Do **not** pass `_ANGULAR_BUILD_COMMAND` or `_FIREBASE_PROJECT_ID`: neither is referenced anywhere in `cloudbuild-deploy.yaml` (the build always runs `npm run build -- --configuration=production`, and the Firebase project comes from the built-in `${PROJECT_ID}`), and a manual submit — unlike a trigger, which tolerates unused ones — rejects the build outright with `key "..." in the substitution data is not matched in the template`. The `--service-account` and staging-bucket caveats above apply here too.
 
 `_FE_SERVICE_NAME`, by contrast, must be present — omit it and you get the mirror-image error,
 `key in the template "_FE_SERVICE_NAME" is not matched in the substitution data`, since it *is*
 referenced (as a step's `env:` entry). But it has no effect on the result: nothing downstream ever
 reads that environment variable. Any non-empty value satisfies it.
 
-Use `cloudbuild-deploy.yaml`, not `frontend/cloudbuild.yaml` — the latter is a thin wrapper that only forwards `_FIREBASE_PROJECT_ID` and kicks off the real deploy build `--async`, so it reports success before the actual deploy has even started, and `cloudbuild-deploy.yaml` itself has no default substitutions to fall back on. `cloudbuild-deploy.yaml` is what actually injects secrets, builds Angular, and deploys to Firebase Hosting in one synchronous step — submit it directly for a real manual deploy.
+Use `cloudbuild-deploy.yaml`, not `frontend/cloudbuild.yaml` — the latter is a thin wrapper the CI trigger uses that only forwards `_FIREBASE_PROJECT_ID` and kicks off the real deploy build `--async`, so it reports success before the actual deploy has even started, and `cloudbuild-deploy.yaml` itself has no default substitutions to fall back on. `cloudbuild-deploy.yaml` is what actually injects secrets, builds Angular, and deploys to Firebase Hosting in one synchronous step — submit it directly for a real manual deploy.
 
 Defaults for the backend's substitutions live at the bottom of `backend/cloudbuild.yaml`.
 
 Two things a plain, undecorated `gcloud builds submit` gets wrong for the backend, both confirmed by actually running it:
 
 - **`SHORT_SHA` is not set.** The image tag in `backend/cloudbuild.yaml` uses `$SHORT_SHA`, which is a Cloud Build *built-in* substitution — populated automatically for a git-triggered build, but empty for a local submit like this one. Without it the build fails at the push step with `invalid image name "...:": could not parse reference`. Pass it explicitly, as above.
-- **The default Cloud Build service account usually cannot deploy.** In V2 `infrastructure/` (`infrastructure/ci_cd.tf` and `infrastructure/modules/compute`), Cloud Build triggers run as `cs-trig-sa@<project>.iam.gserviceaccount.com` (or `<name>-trig@<project>.iam.gserviceaccount.com` on legacy V1 deployments) holding `roles/run.developer` — a manual submit with no `--service-account` falls back to the project's default Compute Engine service account, which typically lacks deploy permissions and fails with `PERMISSION_DENIED` on `run.services.get`. You can confirm which identity holds `run.developer` on the backend with:
+- **The default Cloud Build service account usually cannot deploy.** If the environment's Cloud Run service was locked down the way `infra/modules/cloud-run-service` sets it up — a dedicated per-service `<name>-trig@<project>.iam.gserviceaccount.com` holding `roles/run.developer` on that one service, which the Cloud Build *trigger* runs as — a manual submit with no `--service-account` falls back to the project's default Compute Engine service account, which typically only has `roles/run.invoker`. The deploy step then fails with `PERMISSION_DENIED` on `run.services.get`. You can confirm which identity holds `run.developer` on the backend with:
   ```bash
   gcloud run services get-iam-policy <BACKEND_SERVICE> --region=<REGION> \
     --format="value(bindings)" | grep run.developer
@@ -353,23 +353,20 @@ about fifteen minutes.
    Create tuned model**, start it, cancel it immediately. This cannot be scripted.
 3. **Run the bootstrap script** (below). It does everything else in the project, is idempotent,
    and prints the settings filled in.
-4. **Pass `TF_VAR_vpe_*` when running `bootstrap.sh` (or Terraform)** in `infrastructure/`. Because
-   `bootstrap.sh` regenerates `infrastructure/<env>.tfvars` on every run, VPE settings are exposed
-   as dedicated root variables (`vpe_enabled`, `vpe_project_id`, `vpe_bucket`, `vpe_location`,
-   `vpe_dry_run`, plus `extra_env_vars`) and wired directly into Cloud Run `container_env_vars` in
-   `infrastructure/app.tf`.
-5. **Apply Terraform and deploy the backend and frontend** via `./bootstrap.sh --profile <name>`
-   (or manual `terraform apply` + Cloud Build).
+4. **Add the settings to `be_env_vars`** in your environment's `.tfvars` under `infra/environments/<env>/`, under `common` or the specific environment. The backend reads them as plain Cloud Run environment variables, wired through `be_env_vars` → `platform` → `container_env_vars`.
+5. **`terraform apply`, then deploy the backend and frontend** as you normally would.
 6. **Verify** by opening a 24 fps clip in the gallery and checking the Upscale button is enabled.
 
 To try it locally before any of that, the same keys go in `backend/.env` — the backend reads that
 file directly, and the names are case-sensitive.
 
-### No data changes
+### No data changes from VPE
 
-- **No new migrations.** `veo3p1_upscale` is stored in a plain `String` column and the
-  `upscale_source` role in JSON, so neither needs a Postgres enum change. `alembic upgrade head`
-  will report nothing new from this branch.
+- **No VPE-specific migrations.** `veo3p1_upscale` is stored in a plain `String` column and the
+  `upscale_source` role in JSON, so VPE itself needs no Postgres enum change. (Note: YouTube
+  reference support in this release adds two additive migrations — `582bbd507011` and
+  `7a8b9c0d1e2f` — which add nullable `external_url` to `source_assets` and refresh
+  `unified_gallery_view`.)
 - **Existing media items are untouched.** An upscale writes a new row and never rewrites its
   source.
 
@@ -389,31 +386,37 @@ All six are read at startup by `config_service`, and `require_vpe_configured` re
 request up front if any of the three required ones is missing — you get a clear 4xx rather than a
 job that dies minutes in.
 
-| Setting | Terraform variable (`TF_VAR_*`) | Default | Notes |
-|---|---|---|---|
-| `VPE_ENABLED` | `TF_VAR_vpe_enabled` | `false` | Leave false and nothing below matters |
-| `VPE_PROJECT_ID` | `TF_VAR_vpe_project_id` | *empty* | **The allowlisted project.** May or may not be the project the app runs in |
-| `VPE_BUCKET` | `TF_VAR_vpe_bucket` | *empty* | A bucket **inside** `VPE_PROJECT_ID`. Use a dedicated one — see below |
-| `VPE_LOCATION` | `TF_VAR_vpe_location` | `us-central1` | |
-| `VPE_DRY_RUN` | `TF_VAR_vpe_dry_run` | `false` | `true` builds and logs the request without calling Vertex or billing |
-| `VPE_MAX_CONCURRENT_JOBS` | `TF_VAR_extra_env_vars` | `3` | Optional override via `TF_VAR_extra_env_vars='{"VPE_MAX_CONCURRENT_JOBS":"3"}'` |
+| Setting | Default | Notes |
+|---|---|---|
+| `VPE_ENABLED` | `false` | Leave false and nothing below matters |
+| `VPE_PROJECT_ID` | *empty* | **The allowlisted project.** May or may not be the project the app runs in |
+| `VPE_BUCKET` | *empty* | A bucket **inside** `VPE_PROJECT_ID`. Use a dedicated one — see below |
+| `VPE_LOCATION` | `us-central1` | |
+| `VPE_DRY_RUN` | `false` | `true` builds and logs the request without calling Vertex or billing |
+| `VPE_MAX_CONCURRENT_JOBS` | `3` | |
 
 `VPE_PROJECT_ID` and `VPE_BUCKET` ship empty on purpose. There is no sensible default for either,
 and inheriting the app's project would silently produce the cross-project failure below.
 
-**Where they go.** In V2 `infrastructure/` (`infrastructure/variables.tf` and `infrastructure/app.tf`),
-these map directly to Cloud Run environment variables. Because `bootstrap.sh` rewrites
-`infrastructure/<env>.tfvars` on every run, pass them as `TF_VAR_*` environment variables when
-invoking `bootstrap.sh` (or `terraform plan` / `apply`):
+**Where they go.** These are ordinary Cloud Run environment variables, set through Terraform's
+`be_env_vars` map — `common` for every environment, or a named environment for one:
 
-```bash
-TF_VAR_vpe_enabled=true \
-TF_VAR_vpe_project_id="<allowlisted-project>" \
-TF_VAR_vpe_bucket="<dedicated-bucket>" \
-TF_VAR_vpe_location="us-central1" \
-TF_VAR_extra_env_vars='{"VPE_MAX_CONCURRENT_JOBS":"3"}' \
-./bootstrap.sh --profile <profile-name>
+```hcl
+be_env_vars = {
+  common = {
+    LOG_LEVEL = "INFO"
+  }
+  production = {
+    ENVIRONMENT    = "production"
+    VPE_ENABLED    = "true"
+    VPE_PROJECT_ID = "<allowlisted-project>"
+    VPE_BUCKET     = "<dedicated-bucket>"
+    VPE_LOCATION   = "us-central1"
+  }
+}
 ```
+
+Terraform values are strings, so `VPE_ENABLED` is `"true"`, not a bare `true`. Pydantic parses it.
 
 `VPE_LOCATION` can be omitted since `us-central1` is already the default; it is listed here
 because being explicit costs nothing and the app's separate `LOCATION` defaults to `global`.

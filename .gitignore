@@ -34,13 +34,11 @@ genmedia-agent-demos
 .gemini
 .agents
 
-# Persistent deployment configuration profiles
-*.cstudio_bootstrap.conf
-cstudio_profiles/
-**/infrastructure/profiles/
+# Test coverage artifacts
+.coverage
+.coverage.*
 
 # Local content-policy test bundle: generated clips, keyframes and results
 _review/
 downloads/
-screenshots/
 GEMINI_OMNI_PROMPT_GUIDE.md
