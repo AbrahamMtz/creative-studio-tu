@@ -1999,12 +1999,19 @@ class TestBackgroundWorkers:
         assert len(update_payload["gcs_uris"]) == 3
         assert update_payload["num_media"] == 3
         # Each clip records its own interaction plus the steps needed to
-        # continue that specific conversation later.
+        # continue that specific conversation later. Workers execute
+        # concurrently across threads, so compare the unordered set of IDs
+        # and confirm every clip maps back to its recorded interaction.
         stored = update_payload["raw_data"]["interactions"]
-        assert [entry["interaction_id"] for entry in stored] == [
+        assert sorted(entry["interaction_id"] for entry in stored) == [
             "interaction-0",
             "interaction-1",
             "interaction-2",
+        ]
+        assert sorted(update_payload["gcs_uris"]) == [
+            "gs://bucket/videos/out_0.mp4",
+            "gs://bucket/videos/out_1.mp4",
+            "gs://bucket/videos/out_2.mp4",
         ]
         assert all(entry["steps"] for entry in stored)
 

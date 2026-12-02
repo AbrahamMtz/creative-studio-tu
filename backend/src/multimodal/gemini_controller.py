@@ -13,6 +13,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from src.auth.auth_guard import RoleChecker
@@ -21,8 +24,14 @@ from src.multimodal.dto.gemini_prompt_enhancer_dto import (
     RewritePromptRequestDto,
     RewrittenOrRandomPromptResponse,
 )
+from src.multimodal.dto.studio_assistant_dto import (
+    StudioAssistantRequestDto,
+    StudioAssistantResponseDto,
+)
 from src.multimodal.gemini_service import GeminiService
 from src.users.user_model import UserRoleEnum
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/gemini",
@@ -64,7 +73,7 @@ async def rewrite_prompt_endpoint(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"An unexpected error occurred during prompt rewriting: {e}",
-        )
+        ) from e
 
 
 @router.post(
@@ -88,4 +97,30 @@ async def random_prompt_endpoint(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to generate random prompt from Gemini: {e}",
+        ) from e
+
+
+@router.post(
+    "/assistant",
+    response_model=StudioAssistantResponseDto,
+    summary="Answer Creative Studio and GMP feature/configuration questions",
+)
+async def studio_assistant_endpoint(
+    assistant_request: StudioAssistantRequestDto,
+    gemini_service: GeminiService = Depends(),
+):
+    """Context-aware Q&A assistant grounded on Studio & GMP capabilities."""
+    try:
+        return await asyncio.to_thread(
+            gemini_service.answer_studio_question,
+            assistant_request,
         )
+    except Exception as e:
+        logger.error("Studio Assistant request failed: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=(
+                "Studio Assistant could not answer right now. "
+                "Please try again."
+            ),
+        ) from e
