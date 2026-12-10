@@ -10,6 +10,19 @@ local/
 
 # Terraform state and providers
 /.terraform/
+.terraform/
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+tfplan
 
 # Ignore all content inside environments directories...
 **/environments/*
@@ -20,9 +33,12 @@ local/
 genmedia-agent-demos
 .gemini
 .agents
+
+# Test coverage artifacts
+.coverage
+.coverage.*
+
 # Local content-policy test bundle: generated clips, keyframes and results
 _review/
 downloads/
 GEMINI_OMNI_PROMPT_GUIDE.md
-
-

@@ -20,7 +20,6 @@ import {
   HttpHandler,
   HttpEvent,
   HttpInterceptor,
-  HttpErrorResponse,
 } from '@angular/common/http';
 import {Observable, throwError} from 'rxjs';
 import {catchError, switchMap} from 'rxjs/operators';
@@ -35,6 +34,20 @@ export class AuthInterceptor implements HttpInterceptor {
     request: HttpRequest<unknown>,
     next: HttpHandler,
   ): Observable<HttpEvent<unknown>> {
+    const isApiRequest =
+      request.url.startsWith(environment.backendURL) ||
+      request.url.includes('/api/');
+    const isStaticAsset =
+      !isApiRequest &&
+      (/^(?:https?:\/\/[^/]+)?\/?assets\//.test(request.url) ||
+        request.url.endsWith('.svg'));
+    const isAuthDisabled = Boolean(
+      (environment as {authDisabled?: boolean}).authDisabled,
+    );
+    if (isStaticAsset || isAuthDisabled) {
+      return next.handle(request);
+    }
+
     // Asynchronously get a valid token. This will use the cache or trigger a silent refresh.
     return this.authService.getValidIdentityPlatformToken$().pipe(
       switchMap(token => {
